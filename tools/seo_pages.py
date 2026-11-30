@@ -20,6 +20,11 @@ DEFAULT_LOCALE = "fr"
 OG_LOCALES = {"fr": "fr_FR", "en": "en_GB", "es": "es_ES", "it": "it_IT", "de": "de_DE", "pt": "pt_PT", "zh": "zh_CN", "ja": "ja_JP"}
 OG_IMAGE = "assets/og/flow-therapy-1200x630.jpg"
 OG_SOURCE = "medias/11fe83c3-d862-48b5-8123-32aa1af0f9a6.JPG"  # portrait de groupe sur scène (crédit C.B.)
+# Icône des onglets et des résultats Google : tête de l'alpaga central du logo, carrée sur fond blanc
+# (Google exige un carré d'au moins 48 px et l'affiche dans un rond ; le logo entier, en 3:2, est refusé).
+ICON_SOURCE = "images/logo_transparent.png"
+ICON_CROP = (566, 212, 1000, 646)  # sous le cadre noir, au-dessus du lettrage « flow therapy »
+ICON_PNG = {"assets/icons/icon-48.png": 48, "assets/icons/icon-192.png": 192, "assets/icons/apple-touch-icon.png": 180}
 LOADING = '<p class="loading">Chargement de Flow Therapy…</p>'
 PUBLIC_EVENTS = {"reservation_conseillee", "entree_libre", "billetterie", None}
 
@@ -38,6 +43,19 @@ def build_og_image(source_root: Path, dist: Path) -> None:
     with Image.open(source_root / OG_SOURCE) as original:
         image = ImageOps.exif_transpose(original).convert("RGB")
         ImageOps.fit(image, (1200, 630), Image.Resampling.LANCZOS, centering=(0.5, 0.2)).save(output, format="JPEG", quality=84, optimize=True, progressive=True)
+
+
+def build_icons(source_root: Path, dist: Path) -> None:
+    with Image.open(source_root / ICON_SOURCE) as original:
+        crop = original.convert("RGBA").crop(ICON_CROP)
+    square = Image.new("RGBA", crop.size, (255, 255, 255, 255))
+    square.alpha_composite(crop)
+    square = square.convert("RGB")
+    for relative, size in ICON_PNG.items():
+        output = dist / relative
+        output.parent.mkdir(parents=True, exist_ok=True)
+        square.resize((size, size), Image.Resampling.LANCZOS).save(output, format="PNG", optimize=True)
+    square.resize((48, 48), Image.Resampling.LANCZOS).save(dist / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48)])
 
 
 def upcoming(agenda: dict) -> list[dict]:
@@ -87,7 +105,10 @@ def json_ld(config: dict, copy: dict, agenda: dict, base: str) -> str:
             "performer": {"@type": "MusicGroup", "@id": group_id, "name": config["site"]["name"]},
             "organizer": {"@type": "Organization", "name": event["etablissement"]},
         })
-    blocks = [group, *events]
+    group["logo"] = base + "assets/icons/icon-192.png"
+    # Nom du site affiché par Google au-dessus du résultat (sinon il montre le nom de domaine).
+    website = {"@context": "https://schema.org", "@type": "WebSite", "name": config["site"]["name"], "alternateName": config["seo"].get("alternateNames", []), "url": base}
+    blocks = [website, group, *events]
     return "\n".join(f'  <script type="application/ld+json">{json.dumps(block, ensure_ascii=False)}</script>' for block in blocks)
 
 
@@ -166,6 +187,7 @@ def build(root: Path, dist: Path) -> None:
     if not base.startswith("https://") or not base.endswith("/"):
         raise ValueError("config/site.json site.url doit être l'adresse https officielle terminée par /")
     build_og_image(root / "assets-src", dist)
+    build_icons(root / "assets-src", dist)
     copies = {locale: json.loads((root / "i18n" / f"{locale}.json").read_text(encoding="utf-8")) for locale in LOCALES}
     pages = [(dist / "index.html", DEFAULT_LOCALE, base)]
     # /fr/ est une copie exacte de la racine : sa canonical pointe vers la racine.
